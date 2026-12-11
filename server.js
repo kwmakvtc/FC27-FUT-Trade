@@ -3,7 +3,7 @@ const path = require('node:path');
 const express = require('express');
 const { WebSocketServer } = require('ws');
 const db = require('./src/db');
-const { TIMEFRAMES, computeTradeMetrics, estimateItemScore, calcNetFlip } = require('./src/analytics');
+const { TIMEFRAMES, computeTradeMetrics, estimateItemScore, calcNetFlip, sortEnrichedPlayers } = require('./src/analytics');
 const sources = require('./src/sources');
 
 const PORT = Number(process.env.PORT || 3727);
@@ -140,7 +140,7 @@ app.get('/api/market', (req, res) => {
   const position = String(req.query.position || '').trim().toUpperCase();
   const cardType = String(req.query.cardType || '').trim().toLowerCase();
   const sort = String(req.query.sort || 'rating');
-  const dir = req.query.dir === 'asc' ? 1 : -1;
+  const dirStr = req.query.dir === 'asc' ? 'asc' : 'desc';
   const limit = Math.min(250, Math.max(10, Number(req.query.limit || 100)));
   const offset = Math.max(0, Number(req.query.offset || 0));
 
@@ -158,28 +158,7 @@ app.get('/api/market', (req, res) => {
   if (position) items = items.filter((p) => p.position.toUpperCase() === position);
   if (cardType) items = items.filter((p) => p.card_type.toLowerCase().includes(cardType));
 
-  items.sort((a, b) => {
-    let va = 0;
-    let vb = 0;
-    switch (sort) {
-      case 'price':
-        va = a.metrics.currentPrice; vb = b.metrics.currentPrice; break;
-      case 'change':
-        va = a.metrics.changePct; vb = b.metrics.changePct; break;
-      case 'volatility':
-        va = a.metrics.volatilityPct; vb = b.metrics.volatilityPct; break;
-      case 'tradeScore':
-        va = a.metrics.tradeScore; vb = b.metrics.tradeScore; break;
-      case 'profit':
-        va = a.metrics.netProfit; vb = b.metrics.netProfit; break;
-      case 'itemScore':
-        va = a.coins_per_point || 999999; vb = b.coins_per_point || 999999; break;
-      default:
-        va = a.rating * 10000000 + a.metrics.currentPrice;
-        vb = b.rating * 10000000 + b.metrics.currentPrice;
-    }
-    return (va - vb) * dir;
-  });
+  items = sortEnrichedPlayers(items, sort, dirStr);
 
   res.json({
     total: items.length,
@@ -198,6 +177,8 @@ app.get('/api/trading', (req, res) => {
   const maxRating = Number(req.query.maxRating || 95);
   const minPrice = Number(req.query.minPrice || 0);
   const maxPrice = Number(req.query.maxPrice || 15000000);
+  const sort = String(req.query.sort || 'tradeScore');
+  const dirStr = req.query.dir === 'asc' ? 'asc' : 'desc';
 
   let items = buildMarketAnalytics({ platform, timeframe, liveOnly })
     .filter((p) => p.rating >= minRating && p.rating <= maxRating)
@@ -207,12 +188,15 @@ app.get('/api/trading', (req, res) => {
     items = items.filter((p) => p.metrics.signal === signal);
   }
 
-  items.sort((a, b) => {
-    if (b.metrics.tradeScore !== a.metrics.tradeScore) {
-      return b.metrics.tradeScore - a.metrics.tradeScore;
-    }
-    return b.metrics.netRoiPct - a.metrics.netRoiPct;
-  });
+  // Assign canonical Trade Score rank (#1..N) before applying custom column sort
+  items = sortEnrichedPlayers(items, 'tradeScore', 'desc').map((item, idx) => ({
+    ...item,
+    tradeRank: idx + 1
+  }));
+
+  if (sort !== 'tradeScore' || dirStr !== 'desc') {
+    items = sortEnrichedPlayers(items, sort, dirStr);
+  }
 
   const maxSpanMinutes = items.reduce((mx, x) => Math.max(mx, x.metrics.spanMinutes || 0), 0);
   const fullCoverageCount = items.filter((x) => x.metrics.hasFullWindow).length;

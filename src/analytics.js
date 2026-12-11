@@ -204,11 +204,45 @@ function computeTradeMetrics(player, snapshots, timeframeKey = '24h', platform =
   };
 }
 
+/**
+ * Sort enriched player items uniformly by any table column key and direction ('asc' | 'desc').
+ */
+function sortEnrichedPlayers(items, sortKey = 'rating', dirStr = 'desc') {
+  const dir = dirStr === 'asc' ? 1 : -1;
+  const keyMap = {
+    rank: (x) => Number(x.tradeRank || 0),
+    name: (x) => String(x.name || ''),
+    rating: (x) => Number(x.rating || 0) * 10000000 + Number(x.metrics?.currentPrice || 0),
+    price: (x) => Number(x.metrics?.currentPrice || 0),
+    rangeAvg: (x) => Number(x.metrics?.avgPrice || 0),
+    rangePct: (x) => Number(x.metrics?.rangePct || 0),
+    change: (x) => Number(x.metrics?.changePct || 0),
+    changePct: (x) => Number(x.metrics?.changePct || 0),
+    trend: (x) => Number(x.metrics?.changePct || 0),
+    volatility: (x) => Number(x.metrics?.volatilityPct || 0),
+    volatilityPct: (x) => Number(x.metrics?.volatilityPct || 0),
+    suggestedBuy: (x) => Number(x.metrics?.suggestedBuy || 0),
+    tradeScore: (x) => Number(x.metrics?.tradeScore || 0) * 1000 + Number(x.metrics?.netRoiPct || 0),
+    profit: (x) => Number(x.metrics?.netProfit || 0),
+    netProfit: (x) => Number(x.metrics?.netProfit || 0),
+    roi: (x) => Number(x.metrics?.netRoiPct || 0),
+    itemScore: (x) => Number(x.coins_per_point || 999999)
+  };
+  const getter = keyMap[sortKey] || keyMap.rating;
+  return [...items].sort((a, b) => {
+    const va = getter(a);
+    const vb = getter(b);
+    if (typeof va === 'string') return va.localeCompare(vb) * dir;
+    return (va - vb) * dir;
+  });
+}
+
 module.exports = {
   EA_TAX_RATE,
   TIMEFRAMES,
   roundToEaStep,
   estimateItemScore,
   calcNetFlip,
-  computeTradeMetrics
+  computeTradeMetrics,
+  sortEnrichedPlayers
 };

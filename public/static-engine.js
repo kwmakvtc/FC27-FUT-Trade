@@ -236,23 +236,47 @@ window.FCStaticEngine = (function () {
       };
     }
 
+    function sortItems(list, sortKey = 'rating', dirStr = 'desc') {
+      const dir = dirStr === 'asc' ? 1 : -1;
+      const keyMap = {
+        rank: (x) => Number(x.tradeRank || 0),
+        name: (x) => String(x.name || ''),
+        rating: (x) => Number(x.rating || 0) * 1e7 + Number(x.metrics?.currentPrice || 0),
+        price: (x) => Number(x.metrics?.currentPrice || 0),
+        rangeAvg: (x) => Number(x.metrics?.avgPrice || 0),
+        rangePct: (x) => Number(x.metrics?.rangePct || 0),
+        change: (x) => Number(x.metrics?.changePct || 0),
+        changePct: (x) => Number(x.metrics?.changePct || 0),
+        trend: (x) => Number(x.metrics?.changePct || 0),
+        volatility: (x) => Number(x.metrics?.volatilityPct || 0),
+        volatilityPct: (x) => Number(x.metrics?.volatilityPct || 0),
+        suggestedBuy: (x) => Number(x.metrics?.suggestedBuy || 0),
+        tradeScore: (x) => Number(x.metrics?.tradeScore || 0) * 1000 + Number(x.metrics?.netRoiPct || 0),
+        profit: (x) => Number(x.metrics?.netProfit || 0),
+        netProfit: (x) => Number(x.metrics?.netProfit || 0),
+        roi: (x) => Number(x.metrics?.netRoiPct || 0),
+        itemScore: (x) => Number(x.coins_per_point || 999999)
+      };
+      const getter = keyMap[sortKey] || keyMap.rating;
+      return [...list].sort((a, b) => {
+        const va = getter(a);
+        const vb = getter(b);
+        if (typeof va === 'string') return va.localeCompare(vb) * dir;
+        return (va - vb) * dir;
+      });
+    }
+
     if (pName === '/api/market') {
       let items = enrich('24h');
       const search = (q.get('search') || '').trim().toLowerCase();
       const minRating = Number(q.get('minRating') || 0);
       const pos = (q.get('position') || '').toUpperCase();
       const sort = q.get('sort') || 'rating';
+      const dir = q.get('dir') === 'asc' ? 'asc' : 'desc';
       if (search) items = items.filter((p) => p.name.toLowerCase().includes(search) || (p.club || '').toLowerCase().includes(search) || (p.league || '').toLowerCase().includes(search));
       if (minRating > 0) items = items.filter((p) => p.rating >= minRating);
       if (pos) items = items.filter((p) => p.position.toUpperCase() === pos);
-      items.sort((a, b) => {
-        if (sort === 'price') return b.metrics.currentPrice - a.metrics.currentPrice;
-        if (sort === 'tradeScore') return b.metrics.tradeScore - a.metrics.tradeScore;
-        if (sort === 'change') return b.metrics.changePct - a.metrics.changePct;
-        if (sort === 'volatility') return b.metrics.volatilityPct - a.metrics.volatilityPct;
-        if (sort === 'itemScore') return (a.coins_per_point || 999999) - (b.coins_per_point || 999999);
-        return (b.rating * 1e7 + b.metrics.currentPrice) - (a.rating * 1e7 + a.metrics.currentPrice);
-      });
+      items = sortItems(items, sort, dir);
       return { total: items.length, items: items.slice(0, 100) };
     }
 
@@ -260,9 +284,14 @@ window.FCStaticEngine = (function () {
       const tf = q.get('timeframe') || '30m';
       const signal = (q.get('signal') || '').toUpperCase();
       const minRating = Number(q.get('minRating') || 80);
+      const sort = q.get('sort') || 'tradeScore';
+      const dir = q.get('dir') === 'asc' ? 'asc' : 'desc';
       let items = enrich(tf).filter((p) => p.rating >= minRating);
       if (signal) items = items.filter((p) => p.metrics.signal === signal);
-      items.sort((a, b) => b.metrics.tradeScore - a.metrics.tradeScore || b.metrics.netRoiPct - a.metrics.netRoiPct);
+      items = sortItems(items, 'tradeScore', 'desc').map((item, idx) => ({ ...item, tradeRank: idx + 1 }));
+      if (sort !== 'tradeScore' || dir !== 'desc') {
+        items = sortItems(items, sort, dir);
+      }
       const maxSpanMinutes = items.reduce((m, x) => Math.max(m, x.metrics.spanMinutes || 0), 0);
       return {
         timeframe: tf,
