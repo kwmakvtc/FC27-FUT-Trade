@@ -1,0 +1,18 @@
+{
+  "name": "fc27-fut-trade",
+  "version": "1.0.0",
+  "description": "FC27 Ultimate Team Stock-Market Style Real-Time Trading Terminal, Cheapest by Rating (Item Score), SBC Tracker & 30m/4h/12h/24h Flip Analyzer",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "export:static": "node scripts/export-static.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FC27 FUT TERMINAL — 股票式實時市場與炒賣系統</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Live Stock Ticker Tape -->
+  <div class="ticker-bar">
+    <div class="ticker-label">
+      <span class="pulse-dot" id="ws-dot"></span>
+      <span id="ws-status-text">LIVE</span>
+    </div>
+    <div class="ticker-viewport">
+      <div class="ticker-track" id="ticker-track">
+        <span class="ticker-item muted">正在連接實時行情串流...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Navigation & Global Controls -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">FC27</div>
+      <div>
+        <h1>FUT TRADE TERMINAL</h1>
+        <p class="subtitle">Ultimate Team 實時股票式市場・SBC・Rating最低價・炒賣分析</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="segmented" id="platform-switch">
+        <button class="seg-btn active" data-platform="console">Console (PS/XB)</button>
+        <button class="seg-btn" data-platform="pc">PC</button>
+      </div>
+
+      <label class="toggle-pill" title="當 Futbin/FUT.GG 受 Cloudflare 限制時，開啟模擬行情可即時測試 30m/4h/12h/24h 波動；一旦你透過擴充插件同步實時價錢，LIVE 數據會自動覆蓋">
+        <input type="checkbox" id="sim-toggle" checked />
+        <span>模擬波動 (SIM)</span>
+      </label>
+
+      <label class="toggle-pill" title="只顯示從 FUTWIZ 或瀏覽器擴充插件真實同步的球員">
+        <input type="checkbox" id="live-only-toggle" />
+        <span>只睇真實 LIVE</span>
+      </label>
+
+      <button class="btn btn-ghost" id="btn-sources" title="查看數據來源及 Chrome 擴充插件同步狀態">
+        數據來源 <span class="badge-count" id="source-badge">...</span>
+      </button>
+
+      <button class="btn btn-primary" id="btn-refresh">立即刷新</button>
+    </div>
+  </header>
+
+  <!-- Primary Terminal Tabs -->
+  <nav class="nav-tabs">
+    <button class="tab-btn active" data-tab="overview">市場總覽 &amp; 全部球員</button>
+    <button class="tab-btn" data-tab="trading">最值得炒賣 (30m / 4h / 12h / 24h)</button>
+    <button class="tab-btn" data-tab="cheapest">Rating 最平 &amp; Item Score</button>
+    <button class="tab-btn" data-tab="sbcs">SBC 市場情報</button>
+    <button class="tab-btn" data-tab="watchlist">自選監察 &amp; 5% 稅率計數機</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: MARKET OVERVIEW & FULL SCREENER -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-title">FC27 綜合市場指數 (Overall)</div>
+          <div class="kpi-value mono" id="kpi-overall">--</div>
+          <div class="kpi-sub" id="kpi-overall-chg">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-title">SBC 狗糧指數 (83-88 Fodder)</div>
+          <div class="kpi-value mono" id="kpi-fodder">--</div>
+          <div class="kpi-sub">受 Streamlined SBC Item Score 帶動</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-title">頂級 Meta 球員指數 (89+)</div>
+          <div class="kpi-value mono" id="kpi-meta">--</div>
+          <div class="kpi-sub" id="kpi-player-counts">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-title">最抵買 SBC Rating (幣/分)</div>
+          <div class="kpi-value mono accent" id="kpi-best-fodder">--</div>
+          <div class="kpi-sub" id="kpi-sbc-count">--</div>
+        </div>
+      </div>
+
+      <div class="overview-split">
+        <div class="panel chart-panel">
+          <div class="panel-header">
+            <div>
+              <h2>市場指數走勢圖 (Market Index 24H)</h2>
+              <span class="muted-sm">藍線：綜合指數 ｜ 綠線：Fodder 狗糧指數 ｜ 橙線：Meta 指數</span>
+            </div>
+            <span class="mono muted-sm" id="last-tick-time">更新時間: --</span>
+          </div>
+          <div class="chart-box" id="index-chart-box"></div>
+        </div>
+
+        <div class="panel movers-panel">
+          <div class="panel-header">
+            <h2>急升 / 急跌榜 (24H Movers)</h2>
+          </div>
+          <div class="movers-cols">
+            <div>
+              <h3 class="up-text">▲ 升幅最大 (Gainers)</h3>
+              <div id="top-gainers-list" class="mini-list"></div>
+            </div>
+            <div>
+              <h3 class="down-text">▼ 跌幅最多 (Dip Watch)</h3>
+              <div id="top-losers-list" class="mini-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Full Market Screener -->
+      <div class="panel">
+        <div class="panel-header wrap">
+          <div>
+            <h2>全部市場球員行情 (Market Screener)</h2>
+            <span class="muted-sm">點擊任何球員可打開 TradingView 風格走勢圖同 5% EA 稅利潤計算</span>
+          </div>
+          <div class="filters-row">
+            <input type="text" id="mkt-search" class="input" placeholder="搜尋球員 / 球會 / 聯賽..." />
+            <select id="mkt-min-ovr" class="select">
+              <option value="80">最低 OVR: 80+</option>
+              <option value="83">83+</option>
+              <option value="84">84+</option>
+              <option value="85">85+</option>
+              <option value="86">86+</option>
+              <option value="87">87+</option>
+              <option value="88">88+</option>
+              <option value="89">89+</option>
+              <option value="90">90+</option>
+            </select>
+            <select id="mkt-pos" class="select">
+              <option value="">全部位置</option>
+              <option value="ST">ST</option>
+              <option value="CAM">CAM</option>
+              <option value="CM">CM</option>
+              <option value="CDM">CDM</option>
+              <option value="LW">LW</option>
+              <option value="RW">RW</option>
+              <option value="LM">LM</option>
+              <option value="RM">RM</option>
+              <option value="CB">CB</option>
+              <option value="LB">LB</option>
+              <option value="RB">RB</option>
+              <option value="GK">GK</option>
+            </select>
+            <select id="mkt-sort" class="select">
+              <option value="rating">排序: Rating 由高至低</option>
+              <option value="price">排序: 價錢由高至低</option>
+              <option value="tradeScore">排序: 炒賣評分</option>
+              <option value="change">排序: 升跌幅 %</option>
+              <option value="volatility">排序: 波幅 %</option>
+              <option value="itemScore">排序: Item Score 性價比</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="market-table">
+            <thead>
+              <tr>
+                <th>球員</th>
+                <th>OVR / 位</th>
+                <th>現價 (BIN)</th>
+                <th>價位區間 (Min-Max)</th>
+                <th>24H 漲跌</th>
+                <th>Item Score / 幣每分</th>
+                <th>走勢</th>
+                <th>炒賣評分</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="market-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: BEST FLIPPING PLAYERS (30m / 4h / 12h / 24h) -->
+    <section id="tab-trading" class="tab-panel">
+      <div class="panel">
+        <div class="panel-header wrap">
+          <div>
+            <h2>最值得炒賣球員掃描器 (Quantitative Flip Scanner)</h2>
+            <p class="muted-sm">自動計算各時段波動率、均值回歸買點、EA 5% 轉會市場稅後淨利潤與 ROI%</p>
+          </div>
+          <div class="timeframe-tabs" id="tf-tabs">
+            <button class="tf-btn active" data-tf="30m">每半小時 (30m)</button>
+            <button class="tf-btn" data-tf="4h">4小時 (4h)</button>
+            <button class="tf-btn" data-tf="12h">12小時 (12h)</button>
+            <button class="tf-btn" data-tf="24h">過去24小時 (24h)</button>
+          </div>
+        </div>
+
+        <div class="filters-row sub-bar">
+          <select id="trd-signal" class="select">
+            <option value="">全部買賣訊號</option>
+            <option value="STRONG_BUY">強力低位吸納 (DIP BUY)</option>
+            <option value="SWING">波段高波幅套利 (SWING)</option>
+            <option value="ARB_SPREAD">Console / PC 價差套利</option>
+            <option value="BREAKOUT">強勢突破 (BREAKOUT)</option>
+          </select>
+          <select id="trd-min-ovr" class="select">
+            <option value="80">OVR: 80+</option>
+            <option value="83" selected>OVR: 83+ (Fodder/Meta)</option>
+            <option value="85">OVR: 85+</option>
+            <option value="87">OVR: 87+</option>
+          </select>
+          <div class="coverage-pill" id="trd-coverage">正在載入時段數據...</div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="market-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>球員</th>
+                <th>訊號 / 評分</th>
+                <th>現價 (BIN)</th>
+                <th>區間高 / 低 / 均價</th>
+                <th>時段漲跌</th>
+                <th>波幅 %</th>
+                <th>建議買入 → 賣出</th>
+                <th>稅後淨利 / ROI</th>
+                <th>走勢</th>
+              </tr>
+            </thead>
+            <tbody id="trading-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CHEAPEST BY RATING + FC27 ITEM SCORE -->
+    <section id="tab-cheapest" class="tab-panel">
+      <div class="panel">
+        <div class="panel-header wrap">
+          <div>
+            <h2>目前 Rating 上最平球員 &amp; FC27 Item Score 性價比</h2>
+            <p class="muted-sm">針對 FC27 Streamlined SBC 點數制，即時比較各 Rating 最低 BIN 價錢及「每點 Item Score 成本」</p>
+          </div>
+          <div class="best-fodder-banner" id="best-fodder-banner">計算中...</div>
+        </div>
+        <div class="chart-box-sm" id="cheapest-chart-box"></div>
+      </div>
+
+      <div class="rating-grid" id="cheapest-grid"></div>
+    </section>
+
+    <!-- TAB 4: LIVE SBC MARKET -->
+    <section id="tab-sbcs" class="tab-panel">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>FC27 Ultimate Team SBC 市場總覽</h2>
+            <p class="muted-sm">追蹤目前有效 SBC 成本、到期時間、獎勵內容，以及對各 Rating 狗糧市場嘅潛在需求</p>
+          </div>
+        </div>
+        <div class="sbc-grid" id="sbc-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: WATCHLIST & EA 5% TAX CALCULATOR -->
+    <section id="tab-watchlist" class="tab-panel">
+      <div class="overview-split">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>EA 5% 轉會市場稅率及批量炒賣計算機</h2>
+          </div>
+          <div class="calc-grid">
+            <div class="field">
+              <label>買入單價 (Buy Price)</label>
+              <input type="number" id="calc-buy" class="input mono" value="10000" step="100" />
+            </div>
+            <div class="field">
+              <label>目標賣出價 (Sell Price)</label>
+              <input type="number" id="calc-sell" class="input mono" value="12000" step="100" />
+            </div>
+            <div class="field">
+              <label>張數 (Quantity)</label>
+              <input type="number" id="calc-qty" class="input mono" value="10" min="1" />
+            </div>
+          </div>
+          <div class="calc-results" id="calc-results"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>我的自選監察清單 (Watchlist)</h2>
+          </div>
+          <div id="watchlist-container"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Player Detail Modal (Stock Chart + Order Analytics) -->
+  <div class="modal-backdrop hidden" id="player-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <img id="m-avatar" class="avatar-lg" alt="" />
+          <div>
+            <h2 id="m-name">--</h2>
+            <div class="muted-sm" id="m-meta">--</div>
+          </div>
+        </div>
+        <button class="btn btn-ghost" id="m-close">✕ 關閉</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="modal-top-bar">
+          <div class="modal-price-big">
+            <span class="mono" id="m-price">--</span>
+            <span id="m-change" class="pill">--</span>
+            <span id="m-source" class="tag">--</span>
+          </div>
+          <div class="timeframe-tabs" id="modal-tf-tabs">
+            <button class="tf-btn" data-tf="30m">30m</button>
+            <button class="tf-btn" data-tf="4h">4h</button>
+            <button class="tf-btn" data-tf="12h">12h</button>
+            <button class="tf-btn active" data-tf="24h">24h</button>
+          </div>
+        </div>
+
+        <div class="chart-box" id="modal-chart-box"></div>
+
+        <div class="modal-stats-grid" id="modal-stats-grid"></div>
+
+        <div class="modal-actions-row">
+          <div class="field-inline">
+            <label>買入提醒價</label>
+            <input type="number" id="m-target-buy" class="input mono" />
+          </div>
+          <div class="field-inline">
+            <label>賣出目標價</label>
+            <input type="number" id="m-target-sell" class="input mono" />
+          </div>
+          <button class="btn btn-primary" id="m-add-watchlist">+ 加入自選監察</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Data Sources & Browser Companion Modal -->
+  <div class="modal-backdrop hidden" id="sources-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>數據來源狀態 &amp; Chrome 實時同步說明</h2>
+        <button class="btn btn-ghost" id="s-close">✕ 關閉</button>
+      </div>
+      <div class="modal-body">
+        <div id="sources-list" class="sources-list"></div>
+        <div class="guide-box">
+          <h3>點樣將 Futbin / FUT.GG / Futwiz 實時價錢自動傳入呢個系統？</h3>
+          <p>由於 Futbin 同 FUT.GG 設有 Cloudflare 防護，伺服器直接爬蟲會被阻擋。最穩定嘅做法係用本專案附帶嘅 <strong>Chrome / Edge 擴充插件</strong>：</p>
+          <ol>
+            <li>打開 Chrome 或 Edge，去 <code>chrome://extensions</code>，開啟右上角「開發人員模式 (Developer mode)」。</li>
+            <li>撳「載入未封裝項目 (Load unpacked)」，揀選資料夾：<br /><code>d:\GitHub\FC27-FUT-Trade\extension</code></li>
+            <li>平時正常用瀏覽器睇 <code>futbin.com</code>、<code>fut.gg</code> 或 <code>futwiz.com</code> 嘅球員列表、Cheapest by Rating 或 SBC 頁面，撳一下插件嘅「同步到 FC27 Terminal」按鈕，就會即時寫入本地 SQLite 並推送去呢個網站！</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./charts.js"></script>
+  <script src="./static-engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

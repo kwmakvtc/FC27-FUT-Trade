@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "FC27 FUT Trade Terminal Sync",
+  "version": "1.0.0",
+  "description": "將你瀏覽器入面 Futbin / FUT.GG / Futwiz 睇到嘅 FC27 實時球員價錢、Rating最低價同 SBC 資料同步去本地交易終端。",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": [
+    "http://localhost:3727/*",
+    "https://www.futbin.com/*",
+    "https://www.fut.gg/*",
+    "https://www.futwiz.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "同步到 FC27 Terminal"
+  }
+}
