@@ -429,6 +429,33 @@ html, body {
   font-weight: 700;
   font-size: 12px;
 }
+.ovr-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #ffe38a 0%, #e0b23a 55%, #a67c12 100%);
+  color: #241804;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  font-size: 14px;
+  vertical-align: middle;
+}
+.pos-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #1c2838;
+  color: #d5deea;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.coin { color: #f5d76e; font-weight: 800; }
 
 .pill {
   display: inline-block;
@@ -529,7 +556,41 @@ html, body {
   gap: 8px;
 }
 .sbc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.sbc-head h3 { margin: 0; font-size: 15px; }
+.sbc-head h3 { margin: 4px 0 2px; font-size: 16px; }
+.sbc-cat {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: #f5d76e;
+}
+.sbc-card { border-left: 3px solid #e0b23a; }
+.sbc-card.cat-upgrades { border-left-color: #38bdf8; }
+.sbc-card.cat-challenges { border-left-color: #a78bfa; }
+.sbc-card.cat-foundations { border-left-color: #34d399; }
+.sbc-prices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.sbc-prices div {
+  background: #0c121c;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.sbc-prices div.active { border-color: rgba(245, 215, 110, 0.7); }
+.sbc-prices span { display: block; color: var(--muted); font-size: 11px; }
+.sbc-prices strong { font-family: var(--font-mono); font-size: 18px; }
+.sbc-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
 
 /* Calculator */
 .calc-grid {

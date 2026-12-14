@@ -101,6 +101,16 @@ function getDb() {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS card_directory (
+      ea_id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      position TEXT DEFAULT '',
+      avatar_url TEXT DEFAULT '',
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_players_ea ON players(ea_id);
   `);
   return db;
 }
@@ -348,6 +358,148 @@ function removeWatchlist(playerId) {
   getDb().prepare('DELETE FROM watchlist WHERE player_id = ?').run(String(playerId));
 }
 
+function directoryCount() {
+  return getDb().prepare('SELECT COUNT(*) AS n FROM card_directory').get().n;
+}
+
+function getDirectoryMap() {
+  const map = new Map();
+  for (const row of getDb().prepare('SELECT ea_id, name, position, avatar_url FROM card_directory').all()) {
+    map.set(Number(row.ea_id), row);
+  }
+  return map;
+}
+
+function saveDirectory(rows) {
+  const d = getDb();
+  const ins = d.prepare(`
+    INSERT INTO card_directory (ea_id, name, position, avatar_url, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(ea_id) DO UPDATE SET
+      name = excluded.name,
+      position = excluded.position,
+      avatar_url = excluded.avatar_url,
+      updated_at = excluded.updated_at
+  `);
+  const upd = d.prepare(`
+    UPDATE players
+    SET name = ?,
+        position = CASE WHEN ? != '' THEN ? ELSE position END,
+        avatar_url = CASE WHEN ? != '' THEN ? ELSE avatar_url END
+    WHERE ea_id = ? AND source = 'live'
+  `);
+  const now = Date.now();
+  d.exec('BEGIN');
+  try {
+    for (const row of rows) {
+      ins.run(Number(row.ea_id), row.name, row.position || '', row.avatar_url || '', now);
+      upd.run(row.name, row.position || '', row.position || '', row.avatar_url || '', row.avatar_url || '', Number(row.ea_id));
+    }
+    d.exec('COMMIT');
+  } catch (err) {
+    d.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+function applyLiveMarket(players, now = Date.now()) {
+  const d = getDb();
+  const existing = new Map(
+    d.prepare("SELECT id, console_bin, pc_bin FROM players WHERE source = 'live' AND id LIKE 'gg_%'").all()
+      .map((row) => [row.id, row])
+  );
+  const upsert = d.prepare(`
+    INSERT INTO players (
+      id, ea_id, name, rating, position, club, league, nation, card_type,
+      is_holo, item_score, min_price, max_price, console_bin, pc_bin,
+      avatar_url, shield_url, source, source_name, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'live', 'FUT.GG Live Prices', ?)
+    ON CONFLICT(id) DO UPDATE SET
+      ea_id = excluded.ea_id,
+      name = CASE
+        WHEN excluded.name GLOB '[0-9][0-9] [A-Z]*' AND players.name NOT GLOB '[0-9][0-9] [A-Z]*' THEN players.name
+        ELSE excluded.name
+      END,
+      rating = excluded.rating,
+      position = excluded.position,
+      club = COALESCE(NULLIF(excluded.club, ''), players.club),
+      league = COALESCE(NULLIF(excluded.league, ''), players.league),
+      nation = COALESCE(NULLIF(excluded.nation, ''), players.nation),
+      card_type = excluded.card_type,
+      is_holo = excluded.is_holo,
+      item_score = CASE WHEN excluded.item_score > 0 THEN excluded.item_score ELSE players.item_score END,
+      console_bin = excluded.console_bin,
+      pc_bin = excluded.pc_bin,
+      avatar_url = COALESCE(NULLIF(excluded.avatar_url, ''), players.avatar_url),
+      source = 'live',
+      source_name = 'FUT.GG Live Prices',
+      updated_at = excluded.updated_at
+  `);
+  const snap = d.prepare('INSERT INTO price_snapshots (player_id, ts, console_bin, pc_bin, source) VALUES (?, ?, ?, ?, ?)');
+  const del = d.prepare('DELETE FROM players WHERE id = ?');
+  const seen = new Set();
+  let changed = 0;
+
+  d.exec('BEGIN');
+  try {
+    for (const p of players) {
+      const itemScore = p.item_score || estimateItemScore(p.rating, p.card_type, false);
+      upsert.run(
+        p.id,
+        Number(p.ea_id || 0),
+        p.name,
+        Number(p.rating),
+        p.position || 'CM',
+        p.club || '',
+        p.league || '',
+        p.nation || '',
+        p.card_type || 'Gold',
+        0,
+        Number(itemScore),
+        0,
+        0,
+        Number(p.console_bin || 0),
+        Number(p.pc_bin || 0),
+        p.avatar_url || '',
+        '',
+        now
+      );
+      seen.add(p.id);
+      const prev = existing.get(p.id);
+      if (!prev || prev.console_bin !== p.console_bin || prev.pc_bin !== p.pc_bin) {
+        snap.run(p.id, now, Number(p.console_bin || 0), Number(p.pc_bin || 0), 'live');
+        changed++;
+      }
+    }
+    for (const id of existing.keys()) {
+      if (!seen.has(id)) del.run(id);
+    }
+    d.exec('COMMIT');
+  } catch (err) {
+    d.exec('ROLLBACK');
+    throw err;
+  }
+  return { upserted: players.length, changed };
+}
+
+function purgeSimulatedPlayers() {
+  const d = getDb();
+  d.exec('BEGIN');
+  try {
+    d.prepare("DELETE FROM price_snapshots WHERE source = 'sim'").run();
+    d.prepare("DELETE FROM market_indices WHERE source = 'sim'").run();
+    d.prepare("DELETE FROM players WHERE source = 'sim'").run();
+    d.exec('COMMIT');
+  } catch (err) {
+    d.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+function purgeSimulatedSbcs() {
+  getDb().prepare("DELETE FROM sbcs WHERE source = 'sim'").run();
+}
+
 function pruneOldSnapshots(maxAgeMs = 48 * 60 * 60 * 1000) {
   const cutoff = Date.now() - maxAgeMs;
   getDb().prepare('DELETE FROM price_snapshots WHERE ts < ?').run(cutoff);
@@ -378,5 +530,11 @@ module.exports = {
   getWatchlist,
   upsertWatchlist,
   removeWatchlist,
-  pruneOldSnapshots
+  pruneOldSnapshots,
+  directoryCount,
+  getDirectoryMap,
+  saveDirectory,
+  applyLiveMarket,
+  purgeSimulatedPlayers,
+  purgeSimulatedSbcs
 };

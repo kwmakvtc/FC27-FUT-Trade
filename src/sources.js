@@ -275,7 +275,7 @@ async function probeCloudflareSources() {
     try {
       const r = await fetch(t.url, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(6000) });
       if (r.status === 403 || r.headers.get('cf-mitigated')) {
-        db.setSourceStatus(t.key, 'CLOUDFLARE_GATED', `${t.label} 受 Cloudflare 保護 — 可用 Chrome 擴充插件自動同步你瀏覽器內嘅實時市場價錢`, `HTTP ${r.status}`);
+        db.setSourceStatus(t.key, 'CLOUDFLARE_GATED', `${t.label} 網頁有 Cloudflare。實時市價改由 FUT.GG 公開價格檔讀取，唔使繞過防護。`, `HTTP ${r.status}`);
       } else if (r.ok) {
         db.setSourceStatus(t.key, 'ONLINE', `${t.label} 可直接存取`, '');
       } else {

@@ -29,7 +29,7 @@
       <div class="brand-logo">FC27</div>
       <div>
         <h1>FUT TRADE TERMINAL</h1>
-        <p class="subtitle">Ultimate Team 實時股票式市場・SBC・Rating最低價・炒賣分析</p>
+        <p class="subtitle">Console / PC 實時市價 · 邊張貴、邊張平、邊張最值得炒 · SBC 最平解法</p>
       </div>
     </div>
 
@@ -39,8 +39,8 @@
         <button class="seg-btn" data-platform="pc">PC</button>
       </div>
 
-      <label class="toggle-pill" title="當 Futbin/FUT.GG 受 Cloudflare 限制時，開啟模擬行情可即時測試 30m/4h/12h/24h 波動；一旦你透過擴充插件同步實時價錢，LIVE 數據會自動覆蓋">
-        <input type="checkbox" id="sim-toggle" checked />
+      <label class="toggle-pill" title="模擬波動只會郁未有實時報價嘅卡。實時市價來自 FUT.GG 公開價格檔，約每 3 分鐘刷新。">
+        <input type="checkbox" id="sim-toggle" />
         <span>模擬波動 (SIM)</span>
       </label>
 
@@ -157,8 +157,8 @@
               <option value="GK">GK</option>
             </select>
             <select id="mkt-sort" class="select">
+              <option value="price" selected>排序: 價錢由高至低</option>
               <option value="rating">排序: Rating 由高至低</option>
-              <option value="price">排序: 價錢由高至低</option>
               <option value="tradeScore">排序: 炒賣評分</option>
               <option value="change">排序: 升跌幅 %</option>
               <option value="volatility">排序: 波幅 %</option>
@@ -173,7 +173,7 @@
                 <th>球員</th>
                 <th>OVR / 位</th>
                 <th>現價 (BIN)</th>
-                <th>價位區間 (Min-Max)</th>
+                <th>另一平台 / 價差</th>
                 <th>24H 漲跌</th>
                 <th>Item Score / 幣每分</th>
                 <th>走勢</th>
@@ -261,12 +261,21 @@
     <!-- TAB 4: LIVE SBC MARKET -->
     <section id="tab-sbcs" class="tab-panel">
       <div class="panel">
-        <div class="panel-header">
+        <div class="panel-header wrap">
           <div>
-            <h2>FC27 Ultimate Team SBC 市場總覽</h2>
-            <p class="muted-sm">追蹤目前有效 SBC 成本、到期時間、獎勵內容，以及對各 Rating 狗糧市場嘅潛在需求</p>
+            <h2>而家有效 SBC 同最平解法</h2>
+            <p class="muted-sm">成本係 EasySBC 公開嘅 Console（PS/XB）同 PC 最平解法，獎勵同到期日一齊更新</p>
+          </div>
+          <div class="timeframe-tabs" id="sbc-filters">
+            <button class="tf-btn active" data-sbc-cat="">全部</button>
+            <button class="tf-btn" data-sbc-cat="Players">球員</button>
+            <button class="tf-btn" data-sbc-cat="Upgrades">升級</button>
+            <button class="tf-btn" data-sbc-cat="Challenges">挑戰</button>
+            <button class="tf-btn" data-sbc-cat="Icons">Icons</button>
+            <button class="tf-btn" data-sbc-cat="Foundations">基礎</button>
           </div>
         </div>
+        <div class="sbc-summary" id="sbc-summary"></div>
         <div class="sbc-grid" id="sbc-grid"></div>
       </div>
     </section>
@@ -363,18 +372,14 @@
       <div class="modal-body">
         <div id="sources-list" class="sources-list"></div>
         <div class="guide-box">
-          <h3>點樣將 Futbin / FUT.GG / Futwiz 實時價錢自動傳入呢個系統？</h3>
-          <p>由於 Futbin 同 FUT.GG 設有 Cloudflare 防護，伺服器直接爬蟲會被阻擋。最穩定嘅做法係用本專案附帶嘅 <strong>Chrome / Edge 擴充插件</strong>：</p>
-          <ol>
-            <li>打開 Chrome 或 Edge，去 <code>chrome://extensions</code>，開啟右上角「開發人員模式 (Developer mode)」。</li>
-            <li>撳「載入未封裝項目 (Load unpacked)」，揀選資料夾：<br /><code>d:\GitHub\FC27-FUT-Trade\extension</code></li>
-            <li>平時正常用瀏覽器睇 <code>futbin.com</code>、<code>fut.gg</code> 或 <code>futwiz.com</code> 嘅球員列表、Cheapest by Rating 或 SBC 頁面，撳一下插件嘅「同步到 FC27 Terminal」按鈕，就會即時寫入本地 SQLite 並推送去呢個網站！</li>
-          </ol>
+          <h3>實時數據點嚟</h3>
+          <p>市價讀 FUT.GG 公開嘅 Console 同 PC 價格檔（網站同 App 自己用、唔使登入），大約每 3 分鐘刷新。SBC 名稱、獎勵同最平解法讀 EasySBC 公開清單。Futbin 網頁有 Cloudflare，伺服器唔會繞過佢；插件仍然可以喺你自己瀏覽器入面核對價錢。</p>
         </div>
       </div>
     </div>
   </div>
 
+  <script src="./live-feed.js"></script>
   <script src="./charts.js"></script>
   <script src="./static-engine.js"></script>
   <script src="./app.js"></script>

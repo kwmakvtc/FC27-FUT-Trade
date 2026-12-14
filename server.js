@@ -5,6 +5,7 @@ const { WebSocketServer } = require('ws');
 const db = require('./src/db');
 const { TIMEFRAMES, computeTradeMetrics, estimateItemScore, calcNetFlip, sortEnrichedPlayers } = require('./src/analytics');
 const sources = require('./src/sources');
+const live = require('./src/live');
 
 const PORT = Number(process.env.PORT || 3727);
 const app = express();
@@ -87,15 +88,16 @@ app.get('/api/overview', (req, res) => {
   const timeframe = TIMEFRAMES[req.query.timeframe] ? req.query.timeframe : '24h';
 
   const items = buildMarketAnalytics({ platform, timeframe, liveOnly });
-  const sortedByGain = [...items].sort((a, b) => b.metrics.changePct - a.metrics.changePct);
-  const sortedByLoss = [...items].sort((a, b) => a.metrics.changePct - b.metrics.changePct);
+  const tradable = items.filter((p) => p.metrics.currentPrice > 0);
+  const sortedByGain = [...tradable].filter((p) => p.metrics.changePct > 0).sort((a, b) => b.metrics.changePct - a.metrics.changePct);
+  const sortedByLoss = [...tradable].filter((p) => p.metrics.changePct < 0).sort((a, b) => a.metrics.changePct - b.metrics.changePct);
   const sortedByTrade = [...items].sort((a, b) => b.metrics.tradeScore - a.metrics.tradeScore);
 
   const indices = db.getMarketIndices(Date.now() - TIMEFRAMES['24h']);
   const latestIdx = indices[indices.length - 1] || { overall_index: 100, fodder_index: 100, meta_index: 100 };
   const firstIdx = indices[0] || latestIdx;
 
-  const cheapest = db.getCheapestByRating(platform, 83, 90, 1, liveOnly ? 'live' : '');
+  const cheapest = db.getCheapestByRating(platform, 81, 93, 1, liveOnly ? 'live' : '');
   const sbcs = db.getAllSbcs();
 
   res.json({
@@ -118,7 +120,7 @@ app.get('/api/overview', (req, res) => {
     cheapestFloor: cheapest,
     sbcCount: sbcs.length,
     sources: db.getSourceStatuses(),
-    tickerTape: items.slice(0, 24).map((p) => ({
+    tickerTape: items.filter((p) => p.metrics.currentPrice > 0).slice(0, 24).map((p) => ({
       id: p.id,
       name: p.name,
       rating: p.rating,
@@ -314,14 +316,31 @@ app.post('/api/settings/sim', (req, res) => {
   res.json({ ok: true, simMode: enabled });
 });
 
+let liveSyncing = false;
+
+async function refreshLiveMarket() {
+  if (liveSyncing) return { ok: false, skipped: true };
+  liveSyncing = true;
+  try {
+    const prices = await live.syncLivePrices();
+    const sbcs = await live.syncLiveSbcs();
+    broadcast('live_ingest', { count: prices.changed, sourceName: 'FUT.GG Live' });
+    broadcast('sbc_update', { count: sbcs.count, sourceName: 'EasySBC' });
+    broadcast('source_status', { sources: db.getSourceStatuses() });
+    return { ok: true, prices, sbcs };
+  } finally {
+    liveSyncing = false;
+  }
+}
+
 app.post('/api/sync/refresh', async (req, res) => {
-  const [fw, ea] = await Promise.all([
-    sources.pollFutwizLive(true),
-    sources.syncEaRatingsCatalog(),
-    sources.probeCloudflareSources()
-  ]);
-  broadcast('source_status', { sources: db.getSourceStatuses() });
-  res.json({ ok: true, futwiz: fw, ea, sources: db.getSourceStatuses() });
+  try {
+    const result = await refreshLiveMarket();
+    res.json({ ...result, sources: db.getSourceStatuses() });
+  } catch (err) {
+    db.setSourceStatus('futgg_prices', 'ERROR', '實時市價刷新失敗', err.message);
+    res.status(502).json({ ok: false, error: err.message, sources: db.getSourceStatuses() });
+  }
 });
 
 // Companion Extension / User Live Ingest Endpoints (Futbin, FUT.GG, Futwiz DOM Sync)
@@ -429,24 +448,36 @@ wss.on('connection', (ws) => {
 async function bootstrap() {
   db.getDb();
   if (db.getSetting('sim_mode') === null) {
-    db.setSetting('sim_mode', '1');
+    db.setSetting('sim_mode', '0');
   }
   db.setSourceStatus('browser_sync', 'READY', '待機中 — 瀏覽 Futbin / FUT.GG / Futwiz 時用擴充插件即可一鍵推送實時價錢', '');
 
-  const existingPlayers = db.getAllPlayers();
-  if (existingPlayers.length < 50) {
-    console.log('[Bootstrap] Loading EA FC official player catalog...');
-    await sources.syncEaRatingsCatalog();
-  } else {
-    db.setSourceStatus('ea_drop_api', 'ONLINE', `已快取 ${existingPlayers.length} 名球員資料庫`, '');
+  let liveOk = false;
+  try {
+    console.log('[Bootstrap] Syncing FUT.GG live prices and EasySBC challenges...');
+    await live.syncLivePrices();
+    await live.syncLiveSbcs();
+    liveOk = true;
+    if (db.getSetting('live_bootstrapped') !== '1') {
+      db.setSetting('sim_mode', '0');
+      db.setSetting('live_bootstrapped', '1');
+    }
+  } catch (err) {
+    console.error('[Bootstrap] Live market sync failed:', err.message);
+    db.setSourceStatus('futgg_prices', 'ERROR', '暫時攞唔到 FUT.GG 實時市價', err.message);
   }
 
-  sources.seedBaselineSbcsIfEmpty();
-  sources.backfillSimulatedHistoryIfEmpty();
+  if (!liveOk) {
+    const existingPlayers = db.getAllPlayers();
+    if (existingPlayers.length < 50) {
+      console.log('[Bootstrap] Falling back to EA FC official player catalog...');
+      await sources.syncEaRatingsCatalog();
+    }
+    sources.seedBaselineSbcsIfEmpty();
+    sources.backfillSimulatedHistoryIfEmpty();
+  }
 
-  // Polite non-blocking live probes
   sources.probeCloudflareSources().catch(() => {});
-  sources.pollFutwizLive(false).catch(() => {});
 
   // Real-time WebSocket market engine tick (every 10s when simMode is active)
   setInterval(() => {
@@ -460,15 +491,23 @@ async function bootstrap() {
     }
   }, 10000);
 
-  // Polite periodic live poll every 5 minutes (respects Cloudflare cooldown)
-  setInterval(() => {
-    sources.pollFutwizLive(false).then((r) => {
-      if (r?.ok) {
-        broadcast('live_ingest', { count: r.livePlayersCount, sourceName: 'FUTWIZ Live' });
-      }
+  if (liveOk) {
+    live.syncPlayerDirectory((done, total) => {
+      console.log(`[Names] ${done}/${total} pages`);
+      broadcast('live_ingest', { count: done, sourceName: 'EasySBC names' });
       broadcast('source_status', { sources: db.getSourceStatuses() });
-    }).catch(() => {});
-  }, 5 * 60 * 1000);
+    }).catch((err) => {
+      console.error('[Names] sync failed:', err.message);
+      db.setSourceStatus('easysbc_players', 'ERROR', '球員名稱同步失敗', err.message);
+    });
+  }
+
+  // Refresh published FUT.GG prices and EasySBC costs every 3 minutes
+  setInterval(() => {
+    refreshLiveMarket().catch((err) => {
+      console.error('[Live] refresh failed:', err.message);
+    });
+  }, 3 * 60 * 1000);
 
   // Prune snapshots older than 48h once an hour
   setInterval(() => {

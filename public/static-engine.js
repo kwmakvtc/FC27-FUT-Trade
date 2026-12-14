@@ -114,6 +114,38 @@ window.FCStaticEngine = (function () {
   }
 
   async function init(onTick) {
+    if (window.FCLiveFeed) {
+      try {
+        snapshot = await window.FCLiveFeed.fetchMarket();
+        simEnabled = false;
+        window.FCLiveFeed.hydrateNames(snapshot, () => { if (onTick) onTick(Date.now()); });
+        setInterval(async () => {
+          try {
+            const next = await window.FCLiveFeed.fetchMarket();
+            const prev = new Map((snapshot.players || []).map((p) => [p.id, p]));
+            const now = Date.now();
+            for (const player of next.players) {
+              const old = prev.get(player.id);
+              if (!old) continue;
+              player.name = old.name && !/^\d{2}\s/.test(old.name) ? old.name : player.name;
+              player.position = old.position || player.position;
+              player.snapshots = old.snapshots || [];
+              if (old.console_bin !== player.console_bin || old.pc_bin !== player.pc_bin) {
+                player.snapshots.push({ ts: now, console_bin: player.console_bin, pc_bin: player.pc_bin, source: 'live' });
+              }
+            }
+            snapshot.players = next.players;
+            snapshot.sbcs = next.sbcs;
+            snapshot.generatedAt = now;
+            if (onTick) onTick(now);
+          } catch { /* keep the last live board */ }
+        }, 3 * 60 * 1000);
+        return;
+      } catch (err) {
+        console.warn('Live feed unavailable, using snapshot', err);
+      }
+    }
+
     const res = await fetch('./data/snapshot.json');
     if (!res.ok) throw new Error('Missing ./data/snapshot.json');
     snapshot = await res.json();
@@ -229,7 +261,7 @@ window.FCStaticEngine = (function () {
         cheapestFloor,
         sbcCount: snapshot.sbcs.length,
         sources: snapshot.sources || [],
-        tickerTape: items.slice(0, 24).map((p) => ({
+        tickerTape: [...items].filter((p) => p.metrics.currentPrice > 0).sort((a, b) => b.rating - a.rating || b.metrics.currentPrice - a.metrics.currentPrice).slice(0, 24).map((p) => ({
           id: p.id, name: p.name, rating: p.rating, position: p.position,
           price: p.metrics.currentPrice, changePct: p.metrics.changePct, source: p.source
         }))
@@ -304,7 +336,9 @@ window.FCStaticEngine = (function () {
     if (pName === '/api/cheapest') {
       const items = enrich('24h');
       const tiers = [];
-      for (let ovr = 80; ovr <= 91; ovr++) {
+      const minOvr = Number(q.get('minOvr') || 81);
+      const maxOvr = Number(q.get('maxOvr') || 93);
+      for (let ovr = minOvr; ovr <= maxOvr; ovr++) {
         const list = items.filter((x) => x.rating === ovr && x.metrics.currentPrice > 0)
           .sort((a, b) => a.metrics.currentPrice - b.metrics.currentPrice)
           .slice(0, 5)

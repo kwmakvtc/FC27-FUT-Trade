@@ -4,7 +4,8 @@ const state = {
   tradingTf: '30m',
   modalTf: '24h',
   liveOnly: false,
-  simMode: true,
+  simMode: false,
+  sbcCategory: '',
   activePlayerId: null,
   ws: null,
   staticMode: false,
@@ -142,8 +143,9 @@ async function loadOverview(silent = false) {
       <span class="mono">${fmt(p.metrics.currentPrice)} <span class="pill ${pctClass(p.metrics.changePct)}">${fmtPct(p.metrics.changePct)}</span></span>
     </div>
   `).join('');
-  document.getElementById('top-gainers-list').innerHTML = renderMini(ov.topGainers);
-  document.getElementById('top-losers-list').innerHTML = renderMini(ov.topLosers);
+  const emptyMovers = '<div class="muted-sm">實時報價剛同步。升跌幅會喺下一次市價更新（約 3 分鐘）之後先出現，而家可以睇另一平台價差。</div>';
+  document.getElementById('top-gainers-list').innerHTML = ov.topGainers.length ? renderMini(ov.topGainers) : emptyMovers;
+  document.getElementById('top-losers-list').innerHTML = ov.topLosers.length ? renderMini(ov.topLosers) : emptyMovers;
 
   // Market Screener Table
   const tbody = document.getElementById('market-tbody');
@@ -166,11 +168,11 @@ async function loadOverview(silent = false) {
             </div>
           </div>
         </td>
-        <td><span class="ovr-badge">${p.rating} ${p.position}</span></td>
-        <td class="mono"><strong>${fmt(p.metrics.currentPrice)}</strong></td>
-        <td>
-          <div class="range-bar"><div class="range-fill" style="width:${p.metrics.rangePct}%"></div></div>
-          <div class="muted-sm mono">${fmt(p.min_price)} - ${fmt(p.max_price)}</div>
+        <td><span class="ovr-box">${p.rating}</span><span class="pos-pill">${p.position}</span></td>
+        <td class="mono coin">${fmt(p.metrics.currentPrice)}</td>
+        <td class="mono">
+          ${fmt(p.metrics.otherPrice)}
+          <div class="muted-sm">${state.platform === 'pc' ? 'Console' : 'PC'}${p.metrics.crossSpreadPct ? ` · 價差 ${p.metrics.crossSpreadPct.toFixed(1)}%` : ''}</div>
         </td>
         <td><span class="pill ${pctClass(p.metrics.changePct)}">${fmtPct(p.metrics.changePct)}</span></td>
         <td class="mono">${fmt(p.item_score)} <span class="muted-sm">(${p.coins_per_point}/分)</span></td>
@@ -203,7 +205,7 @@ async function loadTrading() {
 
   const cov = data.coverage;
   document.getElementById('trd-coverage').textContent =
-    `時段: ${state.tradingTf} ｜ 掃描候選: ${data.totalCandidates} 人 ｜ 歷史涵蓋: ${cov.maxSpanMinutes} 分鐘${cov.hasLiveData ? ' (含實時數據)' : ' (目前為基準模擬行情)'}`;
+    `時段: ${state.tradingTf} ｜ 掃描候選: ${data.totalCandidates} 人 ｜ 歷史涵蓋: ${cov.maxSpanMinutes} 分鐘${cov.hasLiveData ? ' · 實時市價' : ''}`;
 
   const tbody = document.getElementById('trading-tbody');
   tbody.innerHTML = data.opportunities.map((p, idx) => {
@@ -239,7 +241,7 @@ async function loadTrading() {
 
 // --- Tab 3: Cheapest by Rating & Item Score ---
 async function loadCheapest() {
-  const data = await api(`/api/cheapest?platform=${state.platform}&minOvr=80&maxOvr=91&liveOnly=${state.liveOnly ? '1' : '0'}`);
+  const data = await api(`/api/cheapest?platform=${state.platform}&minOvr=81&maxOvr=93&liveOnly=${state.liveOnly ? '1' : '0'}`);
   const banner = document.getElementById('best-fodder-banner');
   if (data.bestItemScoreRating) {
     banner.textContent = `最佳 SBC 狗糧性價比: ${data.bestItemScoreRating} OVR (${data.bestCoinsPerPoint} 幣/點 Item Score)`;
@@ -274,33 +276,62 @@ async function loadCheapest() {
 }
 
 // --- Tab 4: SBC Market ---
+function sbcRepeatLabel(sbc) {
+  const mode = sbc.requirements?.repeatabilityMode;
+  if (mode === 'UNLIMITED') return '可無限重複';
+  if (mode === 'REFRESH') return '可刷新重複';
+  return sbc.repeatable ? '可重複' : '一次性';
+}
+
 async function loadSbcs() {
   const data = await api('/api/sbcs');
-  document.getElementById('sbc-grid').innerHTML = data.sbcs.map((s) => {
+  const all = data.sbcs || [];
+  const catOrder = { Players: 0, Icons: 1, Upgrades: 2, Challenges: 3, Foundations: 4 };
+  const visible = (state.sbcCategory ? all.filter((s) => s.tag === state.sbcCategory) : all)
+    .slice()
+    .sort((a, b) => (catOrder[a.tag] ?? 9) - (catOrder[b.tag] ?? 9) || (b.console_cost - a.console_cost));
+  const priced = visible.filter((s) => (state.platform === 'pc' ? s.pc_cost : s.console_cost) > 0);
+  const cheapest = [...priced].sort((a, b) => (state.platform === 'pc' ? a.pc_cost - b.pc_cost : a.console_cost - b.console_cost))[0];
+  document.getElementById('sbc-summary').innerHTML = `
+    <span>顯示 ${visible.length} 個</span>
+    <span>實時 ${data.liveCount || all.filter((s) => s.source === 'live').length} 個</span>
+    <span>${cheapest ? `最平：${cheapest.name} · ${fmt(state.platform === 'pc' ? cheapest.pc_cost : cheapest.console_cost)}` : '暫未有成本'}</span>
+  `;
+  document.getElementById('sbc-grid').innerHTML = visible.map((s) => {
     const remMs = s.expires_at ? Math.max(0, s.expires_at - Date.now()) : 0;
     const days = Math.floor(remMs / (24 * 3600 * 1000));
     const hrs = Math.floor((remMs % (24 * 3600 * 1000)) / (3600 * 1000));
     const expiryTxt = s.expires_at ? `${days}日 ${hrs}小時後到期` : '長期 / 無期限';
-    const cost = state.platform === 'pc' ? s.pc_cost : s.console_cost;
-    const rewardsTxt = (s.rewards || []).map((r) => r.name || r.pack?.[0] || r.type).join(', ') || 'Pack / Player Reward';
+    const rewardsTxt = (s.rewards || []).map((r) => `${r.name || r.type || 'Reward'}${r.untradeable ? '（不可交易）' : ''}`).join('、') || '獎勵未列明';
+    const activePlatform = state.platform === 'pc' ? 'pc' : 'console';
 
     return `
-      <div class="sbc-card">
+      <div class="sbc-card cat-${(s.tag || 'sbc').toLowerCase()}">
         <div class="sbc-head">
           <div>
+            <span class="sbc-cat">${s.tag || 'SBC'}</span>
             <h3>${s.name}</h3>
-            <span class="muted-sm">${s.tag} · ${s.repeatable ? '可重複 (Repeatable)' : '一次性'}</span>
+            <span class="muted-sm">${sbcRepeatLabel(s)}</span>
           </div>
           ${sourceTag(s.source)}
         </div>
         <p class="muted-sm" style="margin:0;">${s.description || ''}</p>
-        <div class="mono">估計成本: <strong>${cost > 0 ? fmt(cost) + ' coins' : '視乎手頭狗糧'}</strong></div>
+        <div class="sbc-prices">
+          <div class="${activePlatform === 'console' ? 'active' : ''}">
+            <span>Console</span>
+            <strong class="coin">${s.console_cost > 0 ? fmt(s.console_cost) : '--'}</strong>
+          </div>
+          <div class="${activePlatform === 'pc' ? 'active' : ''}">
+            <span>PC</span>
+            <strong class="coin">${s.pc_cost > 0 ? fmt(s.pc_cost) : '--'}</strong>
+          </div>
+        </div>
         <div class="muted-sm">獎勵: ${rewardsTxt}</div>
-        <div class="muted-sm">帶動 Rating: ${(s.target_ratings || []).map((r) => `<span class="ovr-badge">${r}</span>`).join(' ') || '全評級'}</div>
+        <div class="muted-sm">帶動 Rating: ${(s.target_ratings || []).map((r) => `<span class="ovr-badge">${r}+</span>`).join(' ') || '視乎挑戰要求'}</div>
         <div class="muted-sm mono">⏳ ${expiryTxt}</div>
       </div>
     `;
-  }).join('');
+  }).join('') || '<div class="muted" style="padding:12px;">呢個分類暫時冇 SBC。</div>';
 }
 
 // --- Tab 5: Watchlist & EA 5% Tax Calculator ---
@@ -411,6 +442,15 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
     state.tab = btn.dataset.tab;
     document.getElementById(`tab-${state.tab}`).classList.add('active');
     refreshCurrentTab();
+  });
+});
+
+document.querySelectorAll('#sbc-filters .tf-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#sbc-filters .tf-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.sbcCategory = btn.dataset.sbcCat || '';
+    loadSbcs();
   });
 });
 
