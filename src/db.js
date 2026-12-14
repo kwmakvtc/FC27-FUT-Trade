@@ -112,6 +112,10 @@ function getDb() {
 
     CREATE INDEX IF NOT EXISTS idx_players_ea ON players(ea_id);
   `);
+  const playerColumns = db.prepare('PRAGMA table_info(players)').all();
+  if (!playerColumns.some((column) => column.name === 'traits_json')) {
+    db.exec("ALTER TABLE players ADD COLUMN traits_json TEXT DEFAULT '{}'");
+  }
   return db;
 }
 
@@ -358,6 +362,12 @@ function removeWatchlist(playerId) {
   getDb().prepare('DELETE FROM watchlist WHERE player_id = ?').run(String(playerId));
 }
 
+function traitsCount() {
+  return getDb().prepare(
+    "SELECT COUNT(*) AS n FROM players WHERE traits_json IS NOT NULL AND traits_json NOT IN ('', '{}')"
+  ).get().n;
+}
+
 function directoryCount() {
   return getDb().prepare('SELECT COUNT(*) AS n FROM card_directory').get().n;
 }
@@ -385,15 +395,27 @@ function saveDirectory(rows) {
     UPDATE players
     SET name = ?,
         position = CASE WHEN ? != '' THEN ? ELSE position END,
-        avatar_url = CASE WHEN ? != '' THEN ? ELSE avatar_url END
+        avatar_url = CASE WHEN ? != '' THEN ? ELSE avatar_url END,
+        traits_json = CASE WHEN ? != '' AND ? != '{}' THEN ? ELSE traits_json END
     WHERE ea_id = ? AND source = 'live'
   `);
   const now = Date.now();
   d.exec('BEGIN');
   try {
     for (const row of rows) {
+      const traitsJson = row.traits ? JSON.stringify(row.traits) : '';
       ins.run(Number(row.ea_id), row.name, row.position || '', row.avatar_url || '', now);
-      upd.run(row.name, row.position || '', row.position || '', row.avatar_url || '', row.avatar_url || '', Number(row.ea_id));
+      upd.run(
+        row.name,
+        row.position || '',
+        row.position || '',
+        row.avatar_url || '',
+        row.avatar_url || '',
+        traitsJson,
+        traitsJson,
+        traitsJson,
+        Number(row.ea_id)
+      );
     }
     d.exec('COMMIT');
   } catch (err) {
@@ -532,6 +554,7 @@ module.exports = {
   removeWatchlist,
   pruneOldSnapshots,
   directoryCount,
+  traitsCount,
   getDirectoryMap,
   saveDirectory,
   applyLiveMarket,

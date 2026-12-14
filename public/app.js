@@ -22,6 +22,70 @@ const sourceTag = (src) => src === 'live'
   ? '<span class="tag tag-live">LIVE</span>'
   : '<span class="tag tag-sim">SIM</span>';
 
+const OUTFIELD_FACE = ['PAC', 'SHO', 'PAS', 'DRI', 'DEF', 'PHY'];
+const GK_FACE = ['DIV', 'HAN', 'KIC', 'REF', 'SPD', 'POS'];
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
+function statTone(value) {
+  const n = Number(value);
+  if (n >= 85) return 'hi';
+  if (n >= 70) return 'mid';
+  return 'lo';
+}
+
+function starMarks(count) {
+  const n = Math.max(0, Math.min(5, Number(count) || 0));
+  return `${'★'.repeat(n)}${'☆'.repeat(5 - n)}`;
+}
+
+function renderFaceStats(player) {
+  const attrs = player?.traits?.attributes;
+  if (!Array.isArray(attrs) || !attrs.length) return '';
+  const labels = String(player.position || '').toUpperCase() === 'GK' ? GK_FACE : OUTFIELD_FACE;
+  return `<span class="face-row">${labels.map((label, index) => {
+    const value = attrs[index];
+    if (value == null || value === '') return '';
+    return `<span class="face-stat"><span class="face-label">${label}</span><span class="face-val ${statTone(value)}">${value}</span></span>`;
+  }).join('')}</span>`;
+}
+
+function renderPlaystyles(player, limit) {
+  const plus = (player?.traits?.playStylesPlus || []).map((name) => ({ name, plus: true }));
+  const base = (player?.traits?.playStyles || []).map((name) => ({ name, plus: false }));
+  const styles = [...plus, ...base];
+  if (!styles.length) return '';
+  const shown = limit ? styles.slice(0, limit) : styles;
+  const more = limit && styles.length > limit ? `<span class="ps-pill">+${styles.length - limit}</span>` : '';
+  return `<span class="ps-row">${shown.map((style) => `<span class="ps-pill${style.plus ? ' ps-plus' : ''}">${esc(style.name)}${style.plus ? '+' : ''}</span>`).join('')}${more}</span>`;
+}
+
+function renderSkillLine(player) {
+  const traits = player?.traits || {};
+  if (!traits.skillMoves && !traits.weakFoot && !traits.foot) return '';
+  return `<span class="skill-line">${starMarks(traits.skillMoves)} 技能 · ${starMarks(traits.weakFoot)} 逆足${traits.foot ? ` · ${esc(traits.foot)}` : ''}</span>`;
+}
+
+function renderTraitsCompact(player) {
+  const face = renderFaceStats(player);
+  const skills = renderSkillLine(player);
+  const styles = renderPlaystyles(player, 3);
+  if (!face && !skills && !styles) return '';
+  return `<div class="traits-compact">${face}${skills}${styles}</div>`;
+}
+
+function renderTraitsPanel(player) {
+  const face = renderFaceStats(player);
+  const skills = renderSkillLine(player);
+  const styles = renderPlaystyles(player);
+  if (!face && !skills && !styles) return '';
+  return `<div class="traits-panel">${face}${skills}${styles}</div>`;
+}
+
 const SIGNAL_LABELS = {
   STRONG_BUY: { text: '低位吸納 DIP', cls: 'pill-up' },
   SWING: { text: '波段炒賣 SWING', cls: 'pill-warn' },
@@ -165,6 +229,7 @@ async function loadOverview(silent = false) {
             <div>
               <div class="player-name">${p.name} ${sourceTag(p.source)}</div>
               <div class="player-meta">${p.club || p.card_type}${p.league ? ` · ${p.league}` : ''}</div>
+              ${renderTraitsCompact(p)}
             </div>
           </div>
         </td>
@@ -220,6 +285,7 @@ async function loadTrading() {
             <div>
               <div class="player-name">${p.name} ${sourceTag(p.source)}</div>
               <div class="player-meta">${p.rating} ${p.position} · ${p.card_type}</div>
+              ${renderTraitsCompact(p)}
             </div>
           </div>
         </td>
@@ -399,6 +465,8 @@ async function loadPlayerModal(playerId) {
 
   document.getElementById('m-target-buy').value = m.suggestedBuy;
   document.getElementById('m-target-sell').value = m.suggestedSell;
+
+  document.getElementById('modal-traits').innerHTML = renderTraitsPanel(p);
 
   document.getElementById('modal-stats-grid').innerHTML = `
     <div class="calc-stat"><div class="muted-sm">時段最高 / 最低</div><div class="mono">${fmt(m.highPrice)} / ${fmt(m.lowPrice)}</div></div>

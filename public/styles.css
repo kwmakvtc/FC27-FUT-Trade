@@ -416,6 +416,38 @@ html, body {
 }
 .player-name { font-weight: 700; color: var(--text); }
 .player-meta { font-size: 11px; color: var(--muted); }
+.traits-compact,
+.traits-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 5px;
+}
+.traits-panel { margin: 4px 0 12px; }
+.face-row { display: inline-flex; gap: 7px; }
+.face-stat { display: inline-flex; flex-direction: column; align-items: center; min-width: 26px; line-height: 1.05; }
+.face-label { font-size: 9px; letter-spacing: 0.04em; color: var(--muted); }
+.face-val { font-family: var(--font-mono); font-size: 12px; font-weight: 700; }
+.face-val.hi { color: #7dffb3; }
+.face-val.mid { color: #f5d76e; }
+.face-val.lo { color: #ff8b7a; }
+.skill-line { font-size: 11px; color: var(--muted); }
+.ps-row { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ps-pill {
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: var(--bg-elev);
+}
+.ps-pill.ps-plus {
+  border-color: #c9a227;
+  color: #f5d76e;
+  background: rgba(201, 162, 39, 0.14);
+}
 
 .ovr-badge {
   display: inline-flex;

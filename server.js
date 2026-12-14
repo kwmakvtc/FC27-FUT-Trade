@@ -39,6 +39,19 @@ function isSimEnabled() {
   return db.getSetting('sim_mode', '1') === '1';
 }
 
+function parseTraits(player) {
+  let raw = {};
+  try { raw = JSON.parse(player?.traits_json || '{}'); } catch { raw = {}; }
+  return {
+    attributes: Array.isArray(raw.attributes) ? raw.attributes.map(Number) : [],
+    skillMoves: Number(raw.skillMoves || 0),
+    weakFoot: Number(raw.weakFoot || 0),
+    foot: raw.foot || '',
+    playStyles: Array.isArray(raw.playStyles) ? raw.playStyles : [],
+    playStylesPlus: Array.isArray(raw.playStylesPlus) ? raw.playStylesPlus : []
+  };
+}
+
 function buildMarketAnalytics({ platform = 'console', timeframe = '24h', liveOnly = false } = {}) {
   const sourceFilter = liveOnly ? 'live' : '';
   const players = db.getAllPlayers({ sourceOnly: sourceFilter });
@@ -53,6 +66,7 @@ function buildMarketAnalytics({ platform = 'console', timeframe = '24h', liveOnl
     return {
       ...p,
       is_holo: Boolean(p.is_holo),
+      traits: parseTraits(p),
       item_score: itemScore,
       coins_per_point: itemScore > 0 && price > 0 ? Number((price / itemScore).toFixed(2)) : 0,
       metrics
@@ -278,6 +292,7 @@ app.get('/api/players/:id/history', (req, res) => {
     player: {
       ...player,
       is_holo: Boolean(player.is_holo),
+      traits: parseTraits(player),
       item_score: Number(player.item_score || estimateItemScore(player.rating, player.card_type, Boolean(player.is_holo)))
     },
     platform,

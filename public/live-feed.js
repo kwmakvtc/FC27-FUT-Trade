@@ -158,6 +158,27 @@ window.FCLiveFeed = (function () {
     }
     writeNames(names);
     apply();
+
+    const missing = snapshot.players.filter((player) => /^\d{2}\s/.test(player.name));
+    let index = 0;
+    async function fillOne() {
+      while (index < missing.length) {
+        const player = missing[index++];
+        try {
+          const res = await fetch(`${EASYSBC}/players/${player.ea_id}`);
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (!data?.name) continue;
+          const ids = [player.ea_id, data.resourceId, ...(data.alternativeVersions || []).map((v) => v.resourceId)];
+          for (const id of ids) {
+            if (id) names[String(id)] = [data.name, id === player.ea_id ? (data.preferredPosition || '') : ''];
+          }
+        } catch { /* keep the card type label until the next pass */ }
+      }
+    }
+    await Promise.all(Array.from({ length: 4 }, fillOne));
+    writeNames(names);
+    apply();
   }
 
   return { fetchMarket, hydrateNames };
